@@ -23,12 +23,12 @@ class CodeGenerator:
         language: Language,
         optimized_tac: List[TACInstruction],
         stdin_text: str = "",
-        backend: str = "native",  # "native" | "tac_vm" | "assembly_only"
+        backend: str = "native",
         execute: bool = True,
     ) -> CodeGenResult:
         diagnostics: List[Diagnostic] = []
 
-        # 1. Always emit x86-64 Assembly from the Phase 5 Optimized TAC
+
         assembly = self._generate_x86_64(optimized_tac)
 
         if not execute or backend == "assembly_only":
@@ -46,12 +46,12 @@ class CodeGenerator:
         if backend == "tac_vm":
             return self._execute_tac_vm(optimized_tac, assembly, stdin_text, diagnostics)
 
-        # Default: Native compilation (gcc / g++ / javac+java)
+
         return self._compile_and_run_native(source, language, assembly, stdin_text, diagnostics)
 
-    # ------------------------------------------------------------------
-    # x86-64 Assembly Emission from Optimized TAC
-    # ------------------------------------------------------------------
+
+
+
     def _generate_x86_64(self, insts: List[TACInstruction]) -> str:
         rodata: List[str] = []
         str_map: Dict[str, str] = {}
@@ -64,13 +64,13 @@ class CodeGenerator:
                 rodata.append(f"    {lbl}: .string {lit}")
             return str_map[lit]
 
-        # Collect string literals first
+
         for inst in insts:
             for val in (inst.arg1, inst.arg2):
                 if val and val.startswith('"') and val.endswith('"'):
                     intern_string(val)
 
-        # Split instructions per function to allocate stack offsets
+
         fn_blocks: List[List[TACInstruction]] = []
         cur: List[TACInstruction] = []
         for inst in insts:
@@ -94,7 +94,7 @@ class CodeGenerator:
                     fn_name = b.arg1
                     break
 
-            # Assign stack slots [rbp - offset] for local variables and temporaries
+
             slots: Dict[str, int] = {}
             offset = 0
 
@@ -122,7 +122,7 @@ class CodeGenerator:
                     return val
                 return slot_of(val)
 
-            # Pre-scan variables in block to compute aligned frame size
+
             for inst in block:
                 if inst.op in ("DECL", "ASSIGN", "UNARY", "CAST", "READ") and inst.result:
                     slot_of(inst.result)
@@ -323,9 +323,9 @@ class CodeGenerator:
         header.extend(text_lines)
         return "\n".join(header)
 
-    # ------------------------------------------------------------------
-    # Native Compilation & Execution (gcc / g++ / javac + java)
-    # ------------------------------------------------------------------
+
+
+
     def _compile_and_run_native(
         self,
         source: str,
@@ -357,7 +357,7 @@ class CodeGenerator:
                 compile_cmd = [compiler, "-std=c++14", src_path, "-O2", "-o", exe_path]
                 run_cmd = [exe_path]
 
-            else:  # Java
+            else:
                 class_name = self._detect_java_class_name(source)
                 src_path = os.path.join(tmpdir, f"{class_name}.java")
                 with open(src_path, "w", encoding="utf-8") as f:
@@ -418,7 +418,7 @@ class CodeGenerator:
                     },
                 )
 
-            # Execute compiled program with user stdin_text
+
             t1 = time.perf_counter()
             try:
                 run = subprocess.run(
@@ -490,7 +490,7 @@ class CodeGenerator:
         )
 
     def _detect_java_class_name(self, source: str) -> str:
-        # Strip comments first
+
         stripped = re.sub(r"//.*?$", "", source, flags=re.MULTILINE)
         stripped = re.sub(r"/\*.*?\*/", "", stripped, flags=re.DOTALL)
         pub = re.search(r"\bpublic\s+(?:final\s+|abstract\s+)?class\s+([A-Za-z_][A-Za-z0-9_]*)", stripped)
@@ -501,9 +501,9 @@ class CodeGenerator:
             return any_cls.group(1)
         return "Main"
 
-    # ------------------------------------------------------------------
-    # Built-in TAC Virtual Machine (executes Optimized TAC directly!)
-    # ------------------------------------------------------------------
+
+
+
     def _execute_tac_vm(
         self,
         insts: List[TACInstruction],
@@ -512,7 +512,7 @@ class CodeGenerator:
         diagnostics: List[Diagnostic],
     ) -> CodeGenResult:
         t0 = time.perf_counter()
-        # Index functions and labels
+
         func_starts: Dict[str, int] = {}
         func_ends: Dict[str, int] = {}
         labels: Dict[str, int] = {}
@@ -536,7 +536,7 @@ class CodeGenerator:
                 diagnostics=diagnostics,
             )
 
-        # Prepare input token stream and lines from stdin_text
+
         input_tokens = stdin_text.split()
         input_pos = 0
         output_chunks: List[str] = []

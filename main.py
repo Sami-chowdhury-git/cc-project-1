@@ -24,7 +24,7 @@ class CompilerRequestHandler(BaseHTTPRequestHandler):
     """Serves static Web IDE assets and the 6-phase compilation API."""
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Keep console output clean unless debugging
+
         pass
 
     def _send_json(self, payload: Dict[str, Any], status: int = 200) -> None:

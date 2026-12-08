@@ -1,19 +1,15 @@
 %{
-/*
- * Phase 1: Lexical Analysis (Flex specification for C, C++, and Java)
- * Compile with:
- *   bison -d compiler/phase2_parser.y
- *   flex -o lex.yy.c compiler/phase1_lexer.l
- *   gcc lex.yy.c phase2_parser.tab.c -o cc_frontend.exe
- */
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+typedef struct ASTNode ASTNode;
 #include "phase2_parser.tab.h"
 
 int lex_col = 1;
 int lex_token_count = 0;
+int lex_error_count = 0;
+int target_lang = 0;
 
 static char *dup_lexeme(const char *s) {
     size_t len = strlen(s);
@@ -22,11 +18,41 @@ static char *dup_lexeme(const char *s) {
     return p;
 }
 
-#define EMIT_TOK(tok_id) do { \
-    lex_token_count++; \
+static void print_escaped(const char *s) {
+    for (const char *p = s; *p; p++) {
+        if (*p == '\\') fputs("\\\\", stdout);
+        else if (*p == '\t') fputs("\\t", stdout);
+        else if (*p == '\n') fputs("\\n", stdout);
+        else if (*p == '\r') fputs("\\r", stdout);
+        else putchar(*p);
+    }
+}
+
+static void emit_token_record(const char *ttype, const char *lexeme, int line, int col) {
+    lex_token_count++;
+    printf("TOKEN\t%d\t%s\t%d\t%d\t", lex_token_count, ttype, line, col);
+    print_escaped(lexeme);
+    putchar('\n');
+}
+
+static void emit_lex_error(int line, int col, const char *msg) {
+    lex_error_count++;
+    printf("LEX_ERR\t%d\t%d\t", line, col);
+    print_escaped(msg);
+    putchar('\n');
+}
+
+#define EMIT_TOK(tok_id, ttype) do { \
+    emit_token_record((ttype), yytext, yylineno, lex_col); \
     yylval.str = dup_lexeme(yytext); \
     lex_col += yyleng; \
     return (tok_id); \
+} while (0)
+
+#define EMIT_CHAR_TOK(ch, ttype) do { \
+    emit_token_record((ttype), yytext, yylineno, lex_col); \
+    lex_col += yyleng; \
+    return (ch); \
 } while (0)
 
 int yywrap(void) {
@@ -50,154 +76,166 @@ EXP         [eE][+-]?{DIGIT}+
 [ \t\r\f\v]+            { lex_col += yyleng; }
 \n                      { lex_col = 1; }
 
-"//".*                  { /* Single-line comment */ lex_col += yyleng; }
+"//".*                  { lex_col += yyleng; }
 
 "/*"                    { BEGIN(BLOCK_COMMENT); lex_col += 2; }
 <BLOCK_COMMENT>"*/"     { BEGIN(INITIAL); lex_col += 2; }
 <BLOCK_COMMENT>\n       { lex_col = 1; }
 <BLOCK_COMMENT>.        { lex_col += 1; }
 <BLOCK_COMMENT><<EOF>>  {
-                            fprintf(stderr, "[Lexical Analysis] ERROR (line %d, col %d): Unterminated multi-line comment.\n", yylineno, lex_col);
+                            emit_lex_error(yylineno, lex_col, "Unterminated multi-line comment '/* ... */'.");
                             BEGIN(INITIAL);
                             return 0;
                         }
 
-"#"[ \t]*[^\n]*         { EMIT_TOK(PREPROCESSOR); }
-"@"{ID_START}{ID_CHAR}* { EMIT_TOK(ANNOTATION); }
+"#"[ \t]*[^\n]*         {
+                            if (target_lang == 2) {
+                                emit_lex_error(yylineno, lex_col, "Unexpected character '#' in Java source code.");
+                                lex_col += yyleng;
+                            } else {
+                                EMIT_TOK(PREPROCESSOR, "PREPROCESSOR");
+                            }
+                        }
 
-\"([^\"\\\n]|\\.)*\"    { EMIT_TOK(STRING_LITERAL); }
-\'([^\'\\\n]|\\.)+\'    { EMIT_TOK(CHAR_LITERAL); }
+"@"{ID_START}{ID_CHAR}* {
+                            if (target_lang != 2) {
+                                emit_lex_error(yylineno, lex_col, "Unexpected character '@' in C/C++ source.");
+                                lex_col += yyleng;
+                            } else {
+                                EMIT_TOK(ANNOTATION, "ANNOTATION");
+                            }
+                        }
 
-0[xX]{HEX_DIGIT}+[uUlL]*        { EMIT_TOK(INT_LITERAL); }
-0[bB]{BIN_DIGIT}+[uUlL]*        { EMIT_TOK(INT_LITERAL); }
-{DIGIT}+"."{DIGIT}*{EXP}?[fFdDlL]?  { EMIT_TOK(FLOAT_LITERAL); }
-"."{DIGIT}+{EXP}?[fFdDlL]?          { EMIT_TOK(FLOAT_LITERAL); }
-{DIGIT}+{EXP}[fFdDlL]?              { EMIT_TOK(FLOAT_LITERAL); }
-{DIGIT}+[uUlL]*                     { EMIT_TOK(INT_LITERAL); }
+\"([^\"\\\n]|\\.)*\"    { EMIT_TOK(STRING_LITERAL, "STRING_LITERAL"); }
+\"([^\"\\\n]|\\.)*\n    {
+                            emit_lex_error(yylineno - 1, lex_col, "Unterminated string literal.");
+                            lex_col = 1;
+                        }
+\"([^\"\\\n]|\\.)*$     {
+                            emit_lex_error(yylineno, lex_col, "Unterminated string literal.");
+                            lex_col += yyleng;
+                        }
 
-"true"                  { EMIT_TOK(BOOL_LITERAL); }
-"false"                 { EMIT_TOK(BOOL_LITERAL); }
-"null"|"nullptr"|"NULL" { EMIT_TOK(NULL_LITERAL); }
+\'([^\'\\\n]|\\.)+\'    { EMIT_TOK(CHAR_LITERAL, "CHAR_LITERAL"); }
+\'\'                    {
+                            emit_lex_error(yylineno, lex_col, "Empty character literal ''.");
+                            lex_col += yyleng;
+                        }
+\'([^\'\\\n]|\\.)*\n    {
+                            emit_lex_error(yylineno - 1, lex_col, "Unterminated character literal.");
+                            lex_col = 1;
+                        }
 
-"void"                  { EMIT_TOK(KW_VOID); }
-"int"                   { EMIT_TOK(KW_INT); }
-"float"                 { EMIT_TOK(KW_FLOAT); }
-"double"                { EMIT_TOK(KW_DOUBLE); }
-"char"                  { EMIT_TOK(KW_CHAR); }
-"bool"|"boolean"        { EMIT_TOK(KW_BOOL); }
-"byte"                  { EMIT_TOK(KW_BYTE); }
-"short"                 { EMIT_TOK(KW_SHORT); }
-"long"                  { EMIT_TOK(KW_LONG); }
-"signed"                { EMIT_TOK(KW_SIGNED); }
-"unsigned"              { EMIT_TOK(KW_UNSIGNED); }
-"auto"                  { EMIT_TOK(KW_AUTO); }
+0[xX]{HEX_DIGIT}+[uUlL]*        { EMIT_TOK(INT_LITERAL, "INT_LITERAL"); }
+0[bB]{BIN_DIGIT}+[uUlL]*        { EMIT_TOK(INT_LITERAL, "INT_LITERAL"); }
+{DIGIT}+"."{DIGIT}*{EXP}?[fFdDlL]?  { EMIT_TOK(FLOAT_LITERAL, "FLOAT_LITERAL"); }
+"."{DIGIT}+{EXP}?[fFdDlL]?          { EMIT_TOK(FLOAT_LITERAL, "FLOAT_LITERAL"); }
+{DIGIT}+{EXP}[fFdDlL]?              { EMIT_TOK(FLOAT_LITERAL, "FLOAT_LITERAL"); }
+{DIGIT}+[uUlL]*[a-zA-Z_]{ID_CHAR}*  {
+                            emit_lex_error(yylineno, lex_col, "Invalid numeric literal.");
+                            lex_col += yyleng;
+                        }
+{DIGIT}+[uUlL]*                     { EMIT_TOK(INT_LITERAL, "INT_LITERAL"); }
 
-"if"                    { EMIT_TOK(KW_IF); }
-"else"                  { EMIT_TOK(KW_ELSE); }
-"while"                 { EMIT_TOK(KW_WHILE); }
-"for"                   { EMIT_TOK(KW_FOR); }
-"do"                    { EMIT_TOK(KW_DO); }
-"switch"                { EMIT_TOK(KW_SWITCH); }
-"case"                  { EMIT_TOK(KW_CASE); }
-"default"               { EMIT_TOK(KW_DEFAULT); }
-"break"                 { EMIT_TOK(KW_BREAK); }
-"continue"              { EMIT_TOK(KW_CONTINUE); }
-"return"                { EMIT_TOK(KW_RETURN); }
+"true"|"false"          { EMIT_TOK(BOOL_LITERAL, "BOOL_LITERAL"); }
+"null"|"nullptr"|"NULL" { EMIT_TOK(NULL_LITERAL, "KEYWORD"); }
 
-"class"                 { EMIT_TOK(KW_CLASS); }
-"interface"             { EMIT_TOK(KW_INTERFACE); }
-"struct"                { EMIT_TOK(KW_STRUCT); }
-"enum"                  { EMIT_TOK(KW_ENUM); }
-"public"                { EMIT_TOK(KW_PUBLIC); }
-"private"               { EMIT_TOK(KW_PRIVATE); }
-"protected"             { EMIT_TOK(KW_PROTECTED); }
-"static"                { EMIT_TOK(KW_STATIC); }
-"final"                 { EMIT_TOK(KW_FINAL); }
-"const"|"constexpr"     { EMIT_TOK(KW_CONST); }
-"virtual"               { EMIT_TOK(KW_VIRTUAL); }
-"inline"                { EMIT_TOK(KW_INLINE); }
-"extern"                { EMIT_TOK(KW_EXTERN); }
-"abstract"              { EMIT_TOK(KW_ABSTRACT); }
-"override"              { EMIT_TOK(KW_OVERRIDE); }
-"extends"               { EMIT_TOK(KW_EXTENDS); }
-"implements"            { EMIT_TOK(KW_IMPLEMENTS); }
+"void"                  { EMIT_TOK(KW_VOID, "TYPE_KEYWORD"); }
+"int"                   { EMIT_TOK(KW_INT, "TYPE_KEYWORD"); }
+"float"                 { EMIT_TOK(KW_FLOAT, "TYPE_KEYWORD"); }
+"double"                { EMIT_TOK(KW_DOUBLE, "TYPE_KEYWORD"); }
+"char"                  { EMIT_TOK(KW_CHAR, "TYPE_KEYWORD"); }
+"bool"|"boolean"        { EMIT_TOK(KW_BOOL, "TYPE_KEYWORD"); }
+"byte"                  { EMIT_TOK(KW_BYTE, "TYPE_KEYWORD"); }
+"short"                 { EMIT_TOK(KW_SHORT, "TYPE_KEYWORD"); }
+"long"                  { EMIT_TOK(KW_LONG, "TYPE_KEYWORD"); }
+"signed"                { EMIT_TOK(KW_SIGNED, "TYPE_KEYWORD"); }
+"unsigned"              { EMIT_TOK(KW_UNSIGNED, "TYPE_KEYWORD"); }
+"auto"                  { EMIT_TOK(KW_AUTO, "TYPE_KEYWORD"); }
 
-"import"                { EMIT_TOK(KW_IMPORT); }
-"package"               { EMIT_TOK(KW_PACKAGE); }
-"using"                 { EMIT_TOK(KW_USING); }
-"namespace"             { EMIT_TOK(KW_NAMESPACE); }
-"typedef"               { EMIT_TOK(KW_TYPEDEF); }
+"if"                    { EMIT_TOK(KW_IF, "KEYWORD"); }
+"else"                  { EMIT_TOK(KW_ELSE, "KEYWORD"); }
+"while"                 { EMIT_TOK(KW_WHILE, "KEYWORD"); }
+"for"                   { EMIT_TOK(KW_FOR, "KEYWORD"); }
+"do"                    { EMIT_TOK(KW_DO, "KEYWORD"); }
+"switch"                { EMIT_TOK(KW_SWITCH, "KEYWORD"); }
+"case"                  { EMIT_TOK(KW_CASE, "KEYWORD"); }
+"default"               { EMIT_TOK(KW_DEFAULT, "KEYWORD"); }
+"break"                 { EMIT_TOK(KW_BREAK, "KEYWORD"); }
+"continue"              { EMIT_TOK(KW_CONTINUE, "KEYWORD"); }
+"return"                { EMIT_TOK(KW_RETURN, "KEYWORD"); }
 
-"new"                   { EMIT_TOK(KW_NEW); }
-"delete"                { EMIT_TOK(KW_DELETE); }
-"sizeof"                { EMIT_TOK(KW_SIZEOF); }
-"instanceof"            { EMIT_TOK(KW_INSTANCEOF); }
-"this"                  { EMIT_TOK(KW_THIS); }
-"super"                 { EMIT_TOK(KW_SUPER); }
-"try"                   { EMIT_TOK(KW_TRY); }
-"catch"                 { EMIT_TOK(KW_CATCH); }
-"finally"               { EMIT_TOK(KW_FINALLY); }
-"throw"|"throws"        { EMIT_TOK(KW_THROW); }
+"class"                 { EMIT_TOK(KW_CLASS, "KEYWORD"); }
+"interface"             { EMIT_TOK(KW_INTERFACE, "KEYWORD"); }
+"struct"                { EMIT_TOK(KW_STRUCT, "KEYWORD"); }
+"enum"                  { EMIT_TOK(KW_ENUM, "KEYWORD"); }
+"public"                { EMIT_TOK(KW_PUBLIC, "KEYWORD"); }
+"private"               { EMIT_TOK(KW_PRIVATE, "KEYWORD"); }
+"protected"             { EMIT_TOK(KW_PROTECTED, "KEYWORD"); }
+"static"                { EMIT_TOK(KW_STATIC, "KEYWORD"); }
+"final"                 { EMIT_TOK(KW_FINAL, "KEYWORD"); }
+"const"|"constexpr"     { EMIT_TOK(KW_CONST, "KEYWORD"); }
+"virtual"               { EMIT_TOK(KW_VIRTUAL, "KEYWORD"); }
+"inline"                { EMIT_TOK(KW_INLINE, "KEYWORD"); }
+"extern"                { EMIT_TOK(KW_EXTERN, "KEYWORD"); }
+"abstract"              { EMIT_TOK(KW_ABSTRACT, "KEYWORD"); }
+"override"              { EMIT_TOK(KW_OVERRIDE, "KEYWORD"); }
+"extends"               { EMIT_TOK(KW_EXTENDS, "KEYWORD"); }
+"implements"            { EMIT_TOK(KW_IMPLEMENTS, "KEYWORD"); }
 
-"String"|"Scanner"|"Object"|"Integer"|"Double"|"Float"|"Boolean"|"Character"|"ArrayList"|"HashMap"|"string"|"vector"|"size_t" { EMIT_TOK(TYPE_NAME); }
+"import"                { EMIT_TOK(KW_IMPORT, "KEYWORD"); }
+"package"               { EMIT_TOK(KW_PACKAGE, "KEYWORD"); }
+"using"                 { EMIT_TOK(KW_USING, "KEYWORD"); }
+"namespace"             { EMIT_TOK(KW_NAMESPACE, "KEYWORD"); }
+"typedef"               { EMIT_TOK(KW_TYPEDEF, "KEYWORD"); }
 
-{ID_START}{ID_CHAR}*    { EMIT_TOK(IDENTIFIER); }
+"new"                   { EMIT_TOK(KW_NEW, "KEYWORD"); }
+"delete"                { EMIT_TOK(KW_DELETE, "KEYWORD"); }
+"sizeof"                { EMIT_TOK(KW_SIZEOF, "KEYWORD"); }
+"instanceof"            { EMIT_TOK(KW_INSTANCEOF, "KEYWORD"); }
+"this"                  { EMIT_TOK(KW_THIS, "KEYWORD"); }
+"super"                 { EMIT_TOK(KW_SUPER, "KEYWORD"); }
+"try"                   { EMIT_TOK(KW_TRY, "KEYWORD"); }
+"catch"                 { EMIT_TOK(KW_CATCH, "KEYWORD"); }
+"finally"               { EMIT_TOK(KW_FINALLY, "KEYWORD"); }
+"throw"|"throws"        { EMIT_TOK(KW_THROW, "KEYWORD"); }
 
-"<<="                   { EMIT_TOK(OP_SHL_ASSIGN); }
-">>="                   { EMIT_TOK(OP_SHR_ASSIGN); }
-">>>"                   { EMIT_TOK(OP_USHR); }
-"..."                   { EMIT_TOK(OP_ELLIPSIS); }
+"String"|"Scanner"|"Object"|"Integer"|"Double"|"Float"|"Boolean"|"Character"|"ArrayList"|"HashMap"|"string"|"vector"|"size_t" { EMIT_TOK(TYPE_NAME, "IDENTIFIER"); }
 
-"++"                    { EMIT_TOK(OP_INC); }
-"--"                    { EMIT_TOK(OP_DEC); }
-"=="                    { EMIT_TOK(OP_EQ); }
-"!="                    { EMIT_TOK(OP_NE); }
-"<="                    { EMIT_TOK(OP_LE); }
-">="                    { EMIT_TOK(OP_GE); }
-"&&"                    { EMIT_TOK(OP_AND); }
-"||"                    { EMIT_TOK(OP_OR); }
-"+="                    { EMIT_TOK(OP_ADD_ASSIGN); }
-"-="                    { EMIT_TOK(OP_SUB_ASSIGN); }
-"*="                    { EMIT_TOK(OP_MUL_ASSIGN); }
-"/="                    { EMIT_TOK(OP_DIV_ASSIGN); }
-"%="                    { EMIT_TOK(OP_MOD_ASSIGN); }
-"&="                    { EMIT_TOK(OP_AND_ASSIGN); }
-"|="                    { EMIT_TOK(OP_OR_ASSIGN); }
-"^="                    { EMIT_TOK(OP_XOR_ASSIGN); }
-"<<"                    { EMIT_TOK(OP_SHL); }
-">>"                    { EMIT_TOK(OP_SHR); }
-"::"                    { EMIT_TOK(OP_SCOPE); }
-"->"                    { EMIT_TOK(OP_ARROW); }
+{ID_START}{ID_CHAR}*    { EMIT_TOK(IDENTIFIER, "IDENTIFIER"); }
 
-"+"                     { lex_col++; lex_token_count++; return '+'; }
-"-"                     { lex_col++; lex_token_count++; return '-'; }
-"*"                     { lex_col++; lex_token_count++; return '*'; }
-"/"                     { lex_col++; lex_token_count++; return '/'; }
-"%"                     { lex_col++; lex_token_count++; return '%'; }
-"="                     { lex_col++; lex_token_count++; return '='; }
-"<"                     { lex_col++; lex_token_count++; return '<'; }
-">"                     { lex_col++; lex_token_count++; return '>'; }
-"!"                     { lex_col++; lex_token_count++; return '!'; }
-"&"                     { lex_col++; lex_token_count++; return '&'; }
-"|"                     { lex_col++; lex_token_count++; return '|'; }
-"^"                     { lex_col++; lex_token_count++; return '^'; }
-"~"                     { lex_col++; lex_token_count++; return '~'; }
-"?"                     { lex_col++; lex_token_count++; return '?'; }
-":"                     { lex_col++; lex_token_count++; return ':'; }
-"."                     { lex_col++; lex_token_count++; return '.'; }
+"<<="                   { EMIT_TOK(OP_SHL_ASSIGN, "OPERATOR"); }
+">>="                   { EMIT_TOK(OP_SHR_ASSIGN, "OPERATOR"); }
+">>>"                   { EMIT_TOK(OP_USHR, "OPERATOR"); }
+"..."                   { EMIT_TOK(OP_ELLIPSIS, "OPERATOR"); }
 
-"("                     { lex_col++; lex_token_count++; return '('; }
-")"                     { lex_col++; lex_token_count++; return ')'; }
-"{"                     { lex_col++; lex_token_count++; return '{'; }
-"}"                     { lex_col++; lex_token_count++; return '}'; }
-"["                     { lex_col++; lex_token_count++; return '['; }
-"]"                     { lex_col++; lex_token_count++; return ']'; }
-";"                     { lex_col++; lex_token_count++; return ';'; }
-","                     { lex_col++; lex_token_count++; return ','; }
+"++"                    { EMIT_TOK(OP_INC, "OPERATOR"); }
+"--"                    { EMIT_TOK(OP_DEC, "OPERATOR"); }
+"=="                    { EMIT_TOK(OP_EQ, "OPERATOR"); }
+"!="                    { EMIT_TOK(OP_NE, "OPERATOR"); }
+"<="                    { EMIT_TOK(OP_LE, "OPERATOR"); }
+">="                    { EMIT_TOK(OP_GE, "OPERATOR"); }
+"&&"                    { EMIT_TOK(OP_AND, "OPERATOR"); }
+"||"                    { EMIT_TOK(OP_OR, "OPERATOR"); }
+"+="                    { EMIT_TOK(OP_ADD_ASSIGN, "OPERATOR"); }
+"-="                    { EMIT_TOK(OP_SUB_ASSIGN, "OPERATOR"); }
+"*="                    { EMIT_TOK(OP_MUL_ASSIGN, "OPERATOR"); }
+"/="                    { EMIT_TOK(OP_DIV_ASSIGN, "OPERATOR"); }
+"%="                    { EMIT_TOK(OP_MOD_ASSIGN, "OPERATOR"); }
+"&="                    { EMIT_TOK(OP_AND_ASSIGN, "OPERATOR"); }
+"|="                    { EMIT_TOK(OP_OR_ASSIGN, "OPERATOR"); }
+"^="                    { EMIT_TOK(OP_XOR_ASSIGN, "OPERATOR"); }
+"<<"                    { EMIT_TOK(OP_SHL, "OPERATOR"); }
+">>"                    { EMIT_TOK(OP_SHR, "OPERATOR"); }
+"::"                    { EMIT_TOK(OP_SCOPE, "OPERATOR"); }
+"->"                    { EMIT_TOK(OP_ARROW, "OPERATOR"); }
+
+"+"|"-"|"*"|"/"|"%"|"="|"<"|">"|"!"|"&"|"|"|"^"|"~"|"?"|":"|"." { EMIT_CHAR_TOK(yytext[0], "OPERATOR"); }
+
+"("|")"|"{"|"}"|"["|"]"|";"|"," { EMIT_CHAR_TOK(yytext[0], "DELIMITER"); }
 
 .                       {
-                            fprintf(stderr, "[Lexical Analysis] ERROR (line %d, col %d): Unexpected character '%s'.\n",
-                                    yylineno, lex_col, yytext);
+                            emit_lex_error(yylineno, lex_col, "Invalid or unexpected character.");
                             lex_col += yyleng;
                         }
 

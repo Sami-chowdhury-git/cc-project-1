@@ -41,7 +41,6 @@ body {
   overflow: hidden;
 }
 
-/* Top Toolbar */
 .topbar {
   display: flex;
   align-items: center;
@@ -188,7 +187,6 @@ select option {
   border-color: #e8eefc;
 }
 
-/* Main Grid */
 .workspace {
   flex: 1;
   display: grid;
@@ -280,7 +278,6 @@ select option {
   display: inline-block;
 }
 
-/* Editor */
 .editor-card {
   flex: 1.45;
   min-height: 220px;
@@ -326,7 +323,6 @@ select option {
   overflow: auto;
 }
 
-/* Input & Output Split */
 .io-split {
   flex: 1;
   display: grid;
@@ -400,7 +396,6 @@ select option {
   color: var(--amber);
 }
 
-/* Right Pane: 6 Compiler Phases */
 .right-pane {
   min-height: 0;
 }
@@ -502,7 +497,6 @@ select option {
   margin-bottom: 8px;
 }
 
-/* Phase inner widgets */
 .diag-list {
   display: flex;
   flex-direction: column;
@@ -631,7 +625,6 @@ table.data-table tr:hover td {
   white-space: pre;
 }
 
-/* Interactive AST Tree */
 .ast-node {
   margin-left: 16px;
   border-left: 1px dashed #30363d;

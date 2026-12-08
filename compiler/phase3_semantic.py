@@ -190,12 +190,12 @@ class SemanticAnalyzer:
             return SemanticResult(success=False, diagnostics=self.diagnostics)
 
         self._seed_builtins()
-        # Pass 1: Pre-register top-level types, macros, and function/class signatures
+
         self._preregister_program(ast)
-        # Pass 2: Full semantic walk
+
         self._visit_program(ast)
 
-        # Post-check: warn about unused user variables (non-builtin, non-main)
+
         for sym in self.all_symbols:
             if sym.kind == "variable" and not sym.used and sym.name not in ("args",):
                 self.diagnostics.append(
@@ -208,7 +208,7 @@ class SemanticAnalyzer:
                     )
                 )
 
-        # Verify at least one main entry point exists (warning if missing, not fatal for libraries)
+
         has_main = any(s.kind == "function" and s.name == "main" for s in self.all_symbols)
         if not has_main:
             self.diagnostics.append(
@@ -237,9 +237,9 @@ class SemanticAnalyzer:
             },
         )
 
-    # ------------------------------------------------------------------
-    # Scope and symbol helpers
-    # ------------------------------------------------------------------
+
+
+
     def _seed_builtins(self) -> None:
         if self.language == Language.C:
             table = C_BUILTINS
@@ -276,7 +276,7 @@ class SemanticAnalyzer:
         existing = self.current_scope.symbols.get(entry.name)
         if existing is not None:
             if allow_redeclare_fn and existing.kind == "function" and entry.kind == "function":
-                # Allow prototype followed by definition (or overloading in C++/Java)
+
                 return
             if existing.kind == "builtin":
                 self.current_scope.symbols[entry.name] = entry
@@ -299,7 +299,7 @@ class SemanticAnalyzer:
         for child in program.children:
             if child.kind == "PreprocessorDirective":
                 text = str(child.value or "")
-                # Extract #define NAME value
+
                 m = re.match(r"^#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\b(.*)$", text)
                 if m:
                     macro_name = m.group(1)
@@ -373,9 +373,9 @@ class SemanticAnalyzer:
         )
         self._declare_symbol(entry, allow_redeclare_fn=True)
 
-    # ------------------------------------------------------------------
-    # Visitors
-    # ------------------------------------------------------------------
+
+
+
     def _visit_program(self, program: ASTNode) -> None:
         for child in program.children:
             self._visit_top_level(child)
@@ -401,7 +401,7 @@ class SemanticAnalyzer:
         self.current_class = cname
         self._enter_scope(f"class:{cname}")
 
-        # Pre-register fields & methods in class (important for Java forward references!)
+
         for m in node.children:
             if m.kind == "FunctionDecl":
                 self._register_function_signature(m, scope_name=f"class:{cname}", scope_level=self.current_scope.level)
@@ -432,7 +432,7 @@ class SemanticAnalyzer:
             elif m.kind == "FunctionDecl":
                 self._visit_function(m)
         self._exit_scope()
-        # Register trailing variables e.g. `struct Node { ... } head;`
+
         for var_name in node.attributes.get("trailing_vars", []):
             self._declare_symbol(
                 SymbolEntry(
@@ -471,7 +471,7 @@ class SemanticAnalyzer:
         body = next((c for c in node.children if c.kind == "Block"), None)
 
         if body is None:
-            return  # Prototype only
+            return
 
         prev_ret = self.current_function_return
         prev_fn = self.current_function_name
@@ -679,7 +679,7 @@ class SemanticAnalyzer:
             vtype = str(decl.data_type or node.data_type or "unknown")
             is_array = bool(decl.attributes.get("is_array")) or vtype.endswith("[]")
 
-            # Visit array dimension expressions
+
             dim_sizes: List[str] = []
             init_node: Optional[ASTNode] = None
             for ch in decl.children:
@@ -728,9 +728,9 @@ class SemanticAnalyzer:
             )
             self._declare_symbol(entry)
 
-    # ------------------------------------------------------------------
-    # Expression type checking
-    # ------------------------------------------------------------------
+
+
+
     def _visit_expr(self, node: ASTNode) -> str:
         kind = node.kind
         if kind == "Literal":
@@ -771,7 +771,7 @@ class SemanticAnalyzer:
         if kind == "AssignExpr":
             lhs, rhs = node.children[0], node.children[1]
             op = str(node.value or "=")
-            # Mark LHS variable as initialized on simple '='
+
             rhs_type = self._visit_expr(rhs)
             if lhs.kind == "Identifier":
                 sym = self.current_scope.lookup(str(lhs.value))
@@ -816,7 +816,7 @@ class SemanticAnalyzer:
         if kind == "BinaryExpr":
             op = str(node.value or "")
             lhs, rhs = node.children[0], node.children[1]
-            # Handle C++ stream chains (`cout << a << b`, `cin >> a >> b`)
+
             if op == "<<" and self._is_stream_chain(lhs, "cout", "cerr", "clog"):
                 self._visit_expr(lhs)
                 self._visit_expr(rhs)
@@ -831,7 +831,7 @@ class SemanticAnalyzer:
             ltype = self._visit_expr(lhs)
             rtype = self._visit_expr(rhs)
 
-            # Check literal division/modulo by zero
+
             if op in ("/", "%") and rhs.kind == "Literal":
                 try:
                     if float(str(rhs.value).rstrip("fFdDlLuU")) == 0.0:
@@ -855,7 +855,7 @@ class SemanticAnalyzer:
             op = str(node.value or "")
             operand = node.children[0]
             if op == "&" and operand.kind == "Identifier":
-                # Address-of in scanf("%d", &a) initializes `a`
+
                 sym = self.current_scope.lookup(str(operand.value))
                 if sym is not None:
                     sym.initialized = True
@@ -943,7 +943,7 @@ class SemanticAnalyzer:
             elif self._normalize_type(arr_type) in ("string", "std::string", "String"):
                 res = "char"
             elif arr_type != "unknown":
-                # Could be a container with operator[] like std::vector<int>
+
                 m = re.search(r"<(.+)>", arr_type)
                 res = m.group(1).strip() if m else "unknown"
                 if not m and "<" not in arr_type and arr_type not in ("auto",):
@@ -965,7 +965,7 @@ class SemanticAnalyzer:
             base = node.children[0]
             base_type = self._visit_expr(base)
             member = str(node.value or "")
-            # Common builtin member types
+
             if member in ("length", "size"):
                 node.data_type = "int"
                 return "int"
@@ -1009,7 +1009,7 @@ class SemanticAnalyzer:
                     return "unknown"
                 sym.used = True
                 if sym.kind == "function" and sym.params is not None:
-                    # Check arity unless varargs '...'
+
                     if "..." not in sym.params and len(args) != len(sym.params):
                         self.diagnostics.append(
                             Diagnostic(
@@ -1044,9 +1044,9 @@ class SemanticAnalyzer:
             self._visit_expr(ch)
         return str(node.data_type or "unknown")
 
-    # ------------------------------------------------------------------
-    # Type checking helpers
-    # ------------------------------------------------------------------
+
+
+
     def _is_stream_chain(self, node: ASTNode, *names: str) -> bool:
         if node.kind == "Identifier" and node.value in names:
             return True
@@ -1179,7 +1179,7 @@ class SemanticAnalyzer:
             return
         if nt == "void*" or ns == "void*":
             return
-        # Allow class / generic assignments cleanly
+
         if "<" in nt or "<" in ns or nt in self.type_definitions or ns in self.type_definitions:
             return
         if nt in ("String", "string", "std::string") and not self._is_string(ns):

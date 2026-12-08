@@ -16,7 +16,7 @@ class IntermediateCodeGenerator:
         self.diagnostics: List[Diagnostic] = []
         self.temp_counter = 0
         self.label_counter = 0
-        self.loop_stack: List[Tuple[str, str]] = []  # (continue_label, break_label)
+        self.loop_stack: List[Tuple[str, str]] = []
 
     def generate(self, ast: Optional[ASTNode]) -> ICGResult:
         self.instructions = []
@@ -88,9 +88,9 @@ class IntermediateCodeGenerator:
         self.instructions.append(inst)
         return inst
 
-    # ------------------------------------------------------------------
-    # AST lowering
-    # ------------------------------------------------------------------
+
+
+
     def _gen_program(self, program: ASTNode) -> None:
         for child in program.children:
             if child.kind == "FunctionDecl":
@@ -121,7 +121,7 @@ class IntermediateCodeGenerator:
                 if p.kind == "Param" and p.value and p.value != "<unnamed>":
                     self._emit("DECL", arg1=str(p.data_type or "var"), result=str(p.value), comment="param")
         self._gen_block(body)
-        # Ensure explicit termination
+
         if not self.instructions or self.instructions[-1].op != "RETURN":
             self._emit("RETURN", arg1="0" if fname == "main" and self.language != Language.JAVA else None)
         self._emit("FUNC_END", arg1=fname)
@@ -345,9 +345,9 @@ class IntermediateCodeGenerator:
         self.loop_stack.pop()
         self._emit("LABEL", result=end_lbl)
 
-    # ------------------------------------------------------------------
-    # Expressions
-    # ------------------------------------------------------------------
+
+
+
     def _gen_expr(self, node: ASTNode) -> str:
         kind = node.kind
         if kind == "Literal":
@@ -389,11 +389,11 @@ class IntermediateCodeGenerator:
         if kind == "BinaryExpr":
             op = str(node.value or "")
             lhs, rhs = node.children[0], node.children[1]
-            # Handle C++ cout << ...
+
             if op == "<<" and self._is_stream_root(lhs, "cout", "cerr", "clog"):
                 self._emit_cout_chain(node)
                 return "cout"
-            # Handle C++ cin >> ...
+
             if op == ">>" and self._is_stream_root(lhs, "cin"):
                 self._emit_cin_chain(node)
                 return "cin"
@@ -508,7 +508,7 @@ class IntermediateCodeGenerator:
         args = node.children[1:]
         callee_name = self._flatten_callee(callee)
 
-        # Java System.out.println / System.out.print
+
         if callee_name in ("System.out.println", "System.out.print"):
             for a in args:
                 val = self._gen_expr(a)
@@ -517,13 +517,13 @@ class IntermediateCodeGenerator:
                 self._emit("PRINT", arg1='"\\n"')
             return "void"
 
-        # Java Scanner input methods: sc.nextInt(), sc.nextDouble(), sc.next(), sc.nextLine()
+
         if callee.kind == "MemberExpr" and callee.value in ("nextInt", "nextLong", "nextDouble", "nextFloat", "next", "nextLine"):
             t = self._new_temp()
             self._emit("READ", arg1=str(callee.value), result=t)
             return t
 
-        # C scanf("%d %d", &a, &b)
+
         if callee_name == "scanf" and len(args) >= 2:
             for a in args[1:]:
                 if a.kind == "UnaryExpr" and a.value == "&":

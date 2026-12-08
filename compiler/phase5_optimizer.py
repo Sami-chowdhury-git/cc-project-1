@@ -95,7 +95,7 @@ class CodeOptimizer:
             if not changed:
                 break
 
-        # Re-index final optimized instructions cleanly
+
         for idx, inst in enumerate(work):
             inst.index = idx
 
@@ -126,9 +126,9 @@ class CodeOptimizer:
             },
         )
 
-    # ------------------------------------------------------------------
-    # Pass 1: Algebraic Simplification & Constant Folding
-    # ------------------------------------------------------------------
+
+
+
     def _pass_algebraic_and_const_fold(
         self,
         insts: List[TACInstruction],
@@ -140,7 +140,7 @@ class CodeOptimizer:
         for inst in insts:
             before = inst.format()
 
-            # Unary constant folding
+
             if inst.op == "UNARY" and inst.arg1 is not None and inst.result is not None:
                 val_s = inst.arg1
                 uop = inst.arg2 or ""
@@ -170,11 +170,11 @@ class CodeOptimizer:
                     changed = True
                     continue
 
-            # Binary constant folding & algebraic simplification
+
             if inst.op in PURE_BINARY_OPS and inst.arg1 is not None and inst.arg2 is not None and inst.result is not None:
                 a, b, op = inst.arg1, inst.arg2, inst.op
 
-                # Constant folding when both operands are numeric/bool literals
+
                 if _is_num_lit(a) and _is_num_lit(b):
                     res_val = self._eval_binary_const(op, a, b)
                     if res_val is not None:
@@ -216,7 +216,7 @@ class CodeOptimizer:
                     changed = True
                     continue
 
-                # Algebraic identities
+
                 simplified: Optional[TACInstruction] = None
                 desc = ""
                 if op == "+" and b in ("0", "0.0"):
@@ -330,9 +330,9 @@ class CodeOptimizer:
         except Exception:
             return None
 
-    # ------------------------------------------------------------------
-    # Pass 2: Basic-Block Constant/Copy Propagation & CSE
-    # ------------------------------------------------------------------
+
+
+
     def _pass_propagate_and_cse(
         self,
         insts: List[TACInstruction],
@@ -341,7 +341,7 @@ class CodeOptimizer:
         changed = False
         out: List[TACInstruction] = []
 
-        # Per-basic-block environments
+
         const_map: Dict[str, str] = {}
         copy_map: Dict[str, str] = {}
         expr_map: Dict[Tuple[str, str, str], str] = {}
@@ -354,10 +354,10 @@ class CodeOptimizer:
         def invalidate_var(var: str) -> None:
             const_map.pop(var, None)
             copy_map.pop(var, None)
-            # Remove any copy pointing to `var`
+
             for k in [k for k, v in copy_map.items() if v == var]:
                 copy_map.pop(k, None)
-            # Remove any CSE entry using or producing `var`
+
             for ek in [ek for ek, ev in expr_map.items() if ev == var or ek[1] == var or ek[2] == var]:
                 expr_map.pop(ek, None)
 
@@ -371,7 +371,7 @@ class CodeOptimizer:
             return val
 
         for inst in insts:
-            # Block boundaries start fresh
+
             if inst.op in ("FUNC_BEGIN", "FUNC_END", "LABEL"):
                 reset_block_env()
                 out.append(inst)
@@ -380,7 +380,7 @@ class CodeOptimizer:
             before = inst.format()
             new_inst = copy.deepcopy(inst)
 
-            # Substitute inputs from const_map / copy_map
+
             if new_inst.op in PURE_BINARY_OPS or new_inst.op in ("ASSIGN", "UNARY", "IF_FALSE", "IF_TRUE", "RETURN", "PARAM", "PRINT", "CAST"):
                 sub1 = resolve_operand(new_inst.arg1)
                 if sub1 != new_inst.arg1:
@@ -444,7 +444,7 @@ class CodeOptimizer:
                     new_inst.arg2 = sub2
                     changed = True
 
-            # Common Subexpression Elimination (CSE)
+
             if new_inst.op in PURE_BINARY_OPS and new_inst.arg1 is not None and new_inst.arg2 is not None and new_inst.result is not None:
                 key = (new_inst.op, new_inst.arg1, new_inst.arg2)
                 if key in expr_map:
@@ -462,7 +462,7 @@ class CodeOptimizer:
                     )
                     changed = True
 
-            # Eliminate redundant self-assignment x = x
+
             if new_inst.op == "ASSIGN" and new_inst.arg1 == new_inst.result:
                 logs.append(
                     OptimizationPassLog(
@@ -476,7 +476,7 @@ class CodeOptimizer:
                 changed = True
                 continue
 
-            # Update environment after instruction
+
             if new_inst.op == "DECL" and new_inst.result:
                 invalidate_var(new_inst.result)
                 if new_inst.arg2 is not None:
@@ -500,8 +500,8 @@ class CodeOptimizer:
                 invalidate_var(new_inst.result)
 
             elif new_inst.op == "CALL":
-                # Calls may modify global variables or reference parameters; preserve only pure temps?
-                # Safest: clear variable mappings on CALL, keep temp mappings untouched unless call overwrites result.
+
+
                 res = new_inst.result
                 for k in [k for k in const_map if not _is_temp(k)]:
                     const_map.pop(k, None)
@@ -514,15 +514,15 @@ class CodeOptimizer:
 
             out.append(new_inst)
 
-            # Jumps end the basic block
+
             if new_inst.op in ("GOTO", "IF_FALSE", "IF_TRUE", "RETURN"):
                 reset_block_env()
 
         return out, changed
 
-    # ------------------------------------------------------------------
-    # Pass 3: Constant Branch Folding & Unreachable Code Elimination
-    # ------------------------------------------------------------------
+
+
+
     def _pass_branch_and_unreachable(
         self,
         insts: List[TACInstruction],
@@ -589,7 +589,7 @@ class CodeOptimizer:
                     continue
             step1.append(inst)
 
-        # Eliminate unreachable code after GOTO or RETURN until next LABEL / FUNC_END
+
         out: List[TACInstruction] = []
         unreachable = False
         for inst in step1:
@@ -613,7 +613,7 @@ class CodeOptimizer:
             if inst.op in ("GOTO", "RETURN"):
                 unreachable = True
 
-        # Remove unused labels (labels not referenced by any jump)
+
         used_labels: Set[str] = {
             inst.result
             for inst in out
@@ -637,9 +637,9 @@ class CodeOptimizer:
 
         return final, changed
 
-    # ------------------------------------------------------------------
-    # Pass 4: Dead Code Elimination for unused temporaries
-    # ------------------------------------------------------------------
+
+
+
     def _pass_dead_code_elimination(
         self,
         insts: List[TACInstruction],
@@ -670,7 +670,7 @@ class CodeOptimizer:
 
         out: List[TACInstruction] = []
         for inst in insts:
-            # Eliminate definitions of temporary variables `t0, t1, ...` that are never read
+
             if (
                 inst.op not in SIDE_EFFECT_OPS
                 and inst.op not in ("DECL", "ARRAY_DECL", "READ")

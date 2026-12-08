@@ -1,8 +1,6 @@
-/* Frontend controller for the 6-Phase C / C++ / Java Compiler IDE */
-
 const PHASE_FILES = {
-  1: "compiler/phase1_lexer.l  (Flex)  |  phase1_lexer.py",
-  2: "compiler/phase2_parser.y  (Bison)  |  phase2_parser.py",
+  1: "compiler/phase1_lexer.l",
+  2: "compiler/phase2_parser.y",
   3: "compiler/phase3_semantic.py",
   4: "compiler/phase4_icg.py",
   5: "compiler/phase5_optimizer.py",
@@ -51,9 +49,6 @@ const els = {
   phaseContent: document.getElementById("phaseContent"),
 };
 
-// ------------------------------------------------------------------
-// Initialization & Samples
-// ------------------------------------------------------------------
 async function init() {
   try {
     const res = await fetch("/api/samples");
@@ -96,9 +91,6 @@ function applySample(sample) {
   updateInputHint();
 }
 
-// ------------------------------------------------------------------
-// Editor helpers
-// ------------------------------------------------------------------
 function updateLineNumbers() {
   const lines = els.codeEditor.value.split("\n").length;
   let buf = "";
@@ -213,9 +205,6 @@ els.phaseTabs.forEach((tab) => {
   });
 });
 
-// ------------------------------------------------------------------
-// Compile & Run API Call
-// ------------------------------------------------------------------
 async function compileCode(execute) {
   const source = els.codeEditor.value;
   if (!source.trim()) {
@@ -245,7 +234,6 @@ async function compileCode(execute) {
     state.lastResult = data;
     updatePhaseIndicators(data);
     renderOutputBox(data, execute);
-    // If failed at an earlier phase, jump directly to that failed phase tab
     if (!data.success && data.failed_phase) {
       const m = data.failed_phase.match(/Phase (\d+)/);
       if (m) {
@@ -337,9 +325,6 @@ function renderOutputBox(data, executed) {
   els.timingMeta.textContent = parts.join(" · ");
 }
 
-// ------------------------------------------------------------------
-// Phase Renderers
-// ------------------------------------------------------------------
 function renderActivePhase() {
   const phase = state.activePhase;
   els.phaseFileLabel.textContent = PHASE_FILES[phase];
@@ -374,7 +359,6 @@ function renderNotReached(phaseName) {
   els.phaseContent.innerHTML = `<div class="empty-state"><h3>${phaseName} Not Reached</h3><p>Fix the errors reported in the earlier phase first.</p></div>`;
 }
 
-// Phase 1: Lexical Analysis
 function renderPhase1(p1) {
   if (!p1) return renderNotReached("Phase 1: Lexical Analysis");
   const s = p1.summary || {};
@@ -431,7 +415,6 @@ function renderPhase1(p1) {
   }
 }
 
-// Phase 2: Syntax Analysis (AST)
 function renderPhase2(p2) {
   if (!p2) return renderNotReached("Phase 2: Syntax Analysis");
   const s = p2.summary || {};
@@ -503,7 +486,6 @@ function buildAstHtml(node, isRoot = false) {
   </div>`;
 }
 
-// Phase 3: Semantic Analysis
 function renderPhase3(p3) {
   if (!p3) return renderNotReached("Phase 3: Semantic Analysis");
   const s = p3.summary || {};
@@ -549,7 +531,6 @@ function renderPhase3(p3) {
   });
 }
 
-// Phase 4: Intermediate Code Generation (TAC & Quadruples)
 function renderPhase4(p4) {
   if (!p4) return renderNotReached("Phase 4: Intermediate Code Generation");
   const s = p4.summary || {};
@@ -595,7 +576,6 @@ function renderPhase4(p4) {
   });
 }
 
-// Phase 5: Code Optimization
 function renderPhase5(p5) {
   if (!p5) return renderNotReached("Phase 5: Code Optimization");
   const s = p5.summary || {};
@@ -639,7 +619,6 @@ function renderPhase5(p5) {
   `;
 }
 
-// Phase 6: Code Generation
 function renderPhase6(p6) {
   if (!p6) return renderNotReached("Phase 6: Code Generation");
   const s = p6.summary || {};
@@ -668,7 +647,7 @@ function renderPhase6(p6) {
       const btn = document.getElementById("copyAsmBtn");
       if (btn) btn.textContent = "Copied!";
     } catch {
-      /* ignore clipboard denial */
+      
     }
   });
 }

@@ -27,7 +27,7 @@ class Language(str, Enum):
 @dataclass
 class Diagnostic:
     phase: str
-    severity: str  # "error" | "warning" | "info"
+    severity: str
     message: str
     line: int = 0
     column: int = 0
@@ -93,7 +93,7 @@ class ASTNode:
 @dataclass
 class SymbolEntry:
     name: str
-    kind: str  # "variable" | "parameter" | "function" | "class" | "struct" | "array" | "builtin"
+    kind: str
     data_type: str
     scope: str
     scope_level: int
