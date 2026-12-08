@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import tempfile
 import threading
 import unittest
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 from compiler.models import Language
 from compiler.phase1_lexer import run_lexical_analysis
@@ -262,6 +267,57 @@ class TestWebServerAPI(unittest.TestCase):
             self.assertIsNotNone(res["phase4_icg"])
             self.assertIsNotNone(res["phase5_optimization"])
             self.assertIsNotNone(res["phase6_codegen"])
+
+
+class TestFlexAndBisonFrontend(unittest.TestCase):
+    def test_flex_l_and_bison_y_compile_and_parse(self) -> None:
+        if not (shutil.which("flex") and shutil.which("bison") and shutil.which("gcc")):
+            self.skipTest("flex, bison, or gcc not available on PATH")
+
+        root = Path(__file__).resolve().parent.parent
+        lex_l = root / "compiler" / "phase1_lexer.l"
+        yacc_y = root / "compiler" / "phase2_parser.y"
+
+        with tempfile.TemporaryDirectory(prefix="cc_fb_") as tmpdir:
+            bison_res = subprocess.run(
+                ["bison", "-d", str(yacc_y), "-o", "phase2_parser.tab.c"],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(bison_res.returncode, 0, bison_res.stderr)
+
+            flex_res = subprocess.run(
+                ["flex", str(lex_l)],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(flex_res.returncode, 0, flex_res.stderr)
+
+            exe = os.path.join(tmpdir, "cc_frontend.exe" if os.name == "nt" else "cc_frontend")
+            gcc_res = subprocess.run(
+                ["gcc", "-I.", "lex.yy.c", "phase2_parser.tab.c", "-o", exe],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(gcc_res.returncode, 0, gcc_res.stderr)
+
+            for fname, code in [
+                ("test.c", SAMPLE_PROGRAMS["c"]["io_calc"]["code"]),
+                ("test.cpp", SAMPLE_PROGRAMS["cpp"]["io_calc"]["code"]),
+                ("Main.java", SAMPLE_PROGRAMS["java"]["io_calc"]["code"]),
+            ]:
+                fpath = os.path.join(tmpdir, fname)
+                with open(fpath, "w", encoding="utf-8") as f:
+                    f.write(code)
+                run_res = subprocess.run([exe, fpath], capture_output=True, text=True, timeout=10)
+                self.assertEqual(run_res.returncode, 0, f"{fname} failed: {run_res.stderr}")
+                self.assertIn("Syntax Errors: 0", run_res.stdout)
 
 
 if __name__ == "__main__":

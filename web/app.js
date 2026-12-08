@@ -1,8 +1,8 @@
 /* Frontend controller for the 6-Phase C / C++ / Java Compiler IDE */
 
 const PHASE_FILES = {
-  1: "compiler/phase1_lexer.py",
-  2: "compiler/phase2_parser.py",
+  1: "compiler/phase1_lexer.l  (Flex)  |  phase1_lexer.py",
+  2: "compiler/phase2_parser.y  (Bison)  |  phase2_parser.py",
   3: "compiler/phase3_semantic.py",
   4: "compiler/phase4_icg.py",
   5: "compiler/phase5_optimizer.py",
