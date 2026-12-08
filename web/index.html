@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>6-Phase Multi-Language Compiler (C / C++ / Java)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">&lt;/&gt;</div>
+      <div>
+        <h1>Multi-Language 6-Phase Compiler</h1>
+        <span class="subtitle">C &bull; C++ &bull; Java &mdash; Full Pipeline Inspector</span>
+      </div>
+    </div>
+
+    <div class="toolbar-controls">
+      <div class="lang-switch" role="group" aria-label="Language Selector">
+        <button class="lang-btn active" data-lang="c">C</button>
+        <button class="lang-btn" data-lang="cpp">C++</button>
+        <button class="lang-btn" data-lang="java">Java</button>
+      </div>
+
+      <label class="control-group">
+        <span class="control-label">Sample</span>
+        <select id="sampleSelect"></select>
+      </label>
+
+      <label class="control-group">
+        <span class="control-label">Runtime</span>
+        <select id="backendSelect">
+          <option value="native">Native (gcc / g++ / javac)</option>
+          <option value="tac_vm">Built-in 6-Phase TAC VM</option>
+        </select>
+      </label>
+
+      <button id="analyzeBtn" class="btn btn-secondary" title="Run Phases 1-6 without executing">
+        Analyze 6 Phases
+      </button>
+      <button id="runBtn" class="btn btn-primary" title="Compile & Run (Ctrl+Enter)">
+        &#9654; Compile &amp; Run
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Column: Editor + Input Box + Output Box -->
+    <section class="left-pane">
+      <div class="card editor-card">
+        <div class="card-header">
+          <div class="card-title">
+            <span id="fileBadge" class="file-badge">main.c</span>
+            <span>Source Code Editor</span>
+          </div>
+          <div class="card-actions">
+            <span id="cursorPos" class="meta-text">Ln 1, Col 1</span>
+            <label class="btn-mini upload-label" title="Load a .c, .cpp, or .java file">
+              Open File
+              <input type="file" id="fileInput" accept=".c,.cpp,.cc,.cxx,.h,.hpp,.java,.txt" hidden />
+            </label>
+            <button id="clearCodeBtn" class="btn-mini">Clear</button>
+          </div>
+        </div>
+        <div class="editor-wrapper">
+          <pre id="lineNumbers" class="line-numbers" aria-hidden="true">1</pre>
+          <textarea
+            id="codeEditor"
+            class="code-editor"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            placeholder="Write your C, C++, or Java program here..."
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="io-split">
+        <div class="card io-card">
+          <div class="card-header">
+            <div class="card-title">
+              <span>Input Box (stdin)</span>
+              <span id="inputHintBadge" class="pill pill-neutral">Optional stdin</span>
+            </div>
+            <div class="card-actions">
+              <button id="clearInputBtn" class="btn-mini">Clear</button>
+            </div>
+          </div>
+          <textarea
+            id="stdinBox"
+            class="io-textarea"
+            spellcheck="false"
+            placeholder="Enter program input here (for scanf, cin, Scanner, etc.)...&#10;Example: 10 25"
+          ></textarea>
+        </div>
+
+        <div class="card io-card">
+          <div class="card-header">
+            <div class="card-title">
+              <span>Output Box</span>
+              <span id="outputStatusBadge" class="pill pill-neutral">Ready</span>
+            </div>
+            <div class="card-actions">
+              <span id="timingMeta" class="meta-text"></span>
+              <button id="clearOutputBtn" class="btn-mini">Clear</button>
+            </div>
+          </div>
+          <pre id="outputBox" class="output-box">Click "Compile &amp; Run" to compile through all 6 phases and view output here.</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: 6 Compiler Phases Inspector -->
+    <section class="right-pane card">
+      <div class="phases-header">
+        <div class="phase-tabs" role="tablist">
+          <button class="phase-tab active" data-phase="1" role="tab">
+            <span class="phase-dot" id="dot-1"></span>
+            <span>1. Lexical</span>
+          </button>
+          <button class="phase-tab" data-phase="2" role="tab">
+            <span class="phase-dot" id="dot-2"></span>
+            <span>2. Syntax</span>
+          </button>
+          <button class="phase-tab" data-phase="3" role="tab">
+            <span class="phase-dot" id="dot-3"></span>
+            <span>3. Semantic</span>
+          </button>
+          <button class="phase-tab" data-phase="4" role="tab">
+            <span class="phase-dot" id="dot-4"></span>
+            <span>4. ICG (IR)</span>
+          </button>
+          <button class="phase-tab" data-phase="5" role="tab">
+            <span class="phase-dot" id="dot-5"></span>
+            <span>5. Optimizer</span>
+          </button>
+          <button class="phase-tab" data-phase="6" role="tab">
+            <span class="phase-dot" id="dot-6"></span>
+            <span>6. Code Gen</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="phaseMetaBar" class="phase-meta-bar">
+        <span id="phaseFileLabel" class="mono-tag">compiler/phase1_lexer.py</span>
+        <span id="phaseStatsText" class="meta-text">Run compilation to inspect phase output.</span>
+      </div>
+
+      <div id="phaseContent" class="phase-content">
+        <div class="empty-state">
+          <h3>Ready to Compile</h3>
+          <p>Select <strong>C</strong>, <strong>C++</strong>, or <strong>Java</strong>, write or pick a sample program, provide any program input in the <strong>Input Box</strong>, and click <strong>Compile &amp; Run</strong>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
